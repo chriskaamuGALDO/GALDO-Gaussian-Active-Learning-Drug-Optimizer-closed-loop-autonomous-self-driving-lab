@@ -32,8 +32,8 @@ Show Code
 
 1. Click the Open in Colab badge at the top of this README to run the notebook in the cloud with zero local setup.
 2. To run locally:bash
-git clone https://github.com/YOUR_USERNAME/YOUR_REPO.git
-cd YOUR_REPO
+git clone https://chriskaamugaldo.github.io/GALDO-Gaussian-Active-Learning-Drug-Optimizer-closed-loop-autonomous-self-driving-lab/
+cd GALDO-Gaussian-Active-Learning-Drug-Optimizer-closed-loop-autonomous-self-driving-lab
 pip install rdkit scikit-learn pandas numpy matplotlib
 Use code with caution.
 
