@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GALDO | Gaussian Active Learning Drug Optimizer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); line-height: 1.6; padding: 1.25rem; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    header { margin-bottom: 1.5rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+    .badge { display: inline-block; background: rgba(59, 130, 246, 0.15); color: #60a5fa; font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0.65rem; border-radius: 999px; margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    h1 { font-size: 1.7rem; font-weight: 700; margin-bottom: 0.35rem; letter-spacing: -0.01em; }
+    p.subtitle { color: var(--muted); font-size: 0.95rem; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.55rem; font-weight: 700; margin-top: 0.25rem; color: var(--text); }
+    .kpi-value.green { color: var(--accent); }
+    .kpi-value.blue { color: #60a5fa; }
+
+    .controls { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem; margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    button { background: var(--primary); color: white; border: none; padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: 0.15s; }
+    button:hover:not(:disabled) { background: var(--primary-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: #1e293b; color: var(--text); }
+    button.secondary:hover:not(:disabled) { background: #334155; }
+    button.success { background: var(--accent); color: #052e16; }
+    button.success:hover:not(:disabled) { background: #059669; color: white; }
+
+    .slider-box { display: flex; flex-direction: column; min-width: 230px; }
+    .slider-box label { font-size: 0.82rem; color: var(--muted); margin-bottom: 0.25rem; }
+    input[type="range"] { accent-color: var(--primary); cursor: pointer; }
+
+    .main-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1.25rem; margin-bottom: 1.5rem; }
+    @media (max-width: 820px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.15rem; }
+    .panel h2 { font-size: 1.05rem; margin-bottom: 0.85rem; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+    .chart-wrapper { position: relative; height: 310px; width: 100%; }
+
+    .log-list { max-height: 310px; overflow-y: auto; font-size: 0.84rem; }
+    .log-item { padding: 0.4rem 0; border-bottom: 1px solid var(--border); }
+    .log-item:last-child { border-bottom: none; }
+    .smiles { font-family: monospace; background: #0f172a; padding: 0.15rem 0.4rem; border-radius: 4px; color: #38bdf8; word-break: break-all; font-size: 0.74rem; }
+    .tag-hit { background: rgba(16, 185, 129, 0.18); color: #34d399; padding: 0.1rem 0.45rem; border-radius: 4px; font-weight: 600; font-size: 0.75rem; }
+
+    .rationale { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem; font-size: 0.9rem; color: var(--muted); }
+    .rationale h3 { color: var(--text); font-size: 1rem; margin-bottom: 0.5rem; }
+    .rationale ul { padding-left: 1.2rem; margin-top: 0.4rem; }
+    .rationale li { margin-bottom: 0.35rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <span class="badge">GALDO • Closed-Loop Bayesian Wet-Lab Engine</span>
+      <h1>GALDO: Gaussian Active Learning Drug Optimizer</h1>
+      <p class="subtitle">Simulates an autonomous robotic screening loop using an exact <strong>RBF Gaussian Process + Cholesky Solver</strong> and <strong>GP-UCB (&mu; + &beta;&sigma;)</strong> acquisition to discover potent drug candidates (pIC50) while minimizing wet-lab assays.</p>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Wet-Lab Round</div>
+        <div class="kpi-value" id="kpiRound">0 / 12</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">GALDO Assays Run</div>
+        <div class="kpi-value" id="kpiTested">10 / 200</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Peak Potency (pIC50)</div>
+        <div class="kpi-value blue" id="kpiBestAI">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Est. Wet-Lab Savings</div>
+        <div class="kpi-value green" id="kpiSavings">$0</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btnStep">Run Next Lab Round (+5 Assays)</button>
+        <button id="btnAuto" class="success">Auto-Run All Rounds</button>
+        <button id="btnReset" class="secondary">Reset Library</button>
+      </div>
+      <div class="slider-box">
+        <label for="betaSlider">Exploration Weight (&beta;): <strong id="betaVal" style="color:#fff;">1.5</strong> <span style="font-size:0.75rem;">(Low=Exploit, High=Explore)</span></label>
+        <input type="range" id="betaSlider" min="0.1" max="3.5" step="0.1" value="1.5" />
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div class="panel">
+        <h2>Discovery Trajectory: GALDO (GP-UCB) vs. Random Screening</h2>
+        <div class="chart-wrapper">
+          <canvas id="learningChart"></canvas>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Robotic Liquid-Handler Assay Queue</h2>
+        <div class="log-list" id="robotLog"></div>
+      </div>
+    </div>
+
+    <div class="rationale">
+      <h3>Biological, Chemical & Engineering Rationale</h3>
+      <ul>
+        <li><strong>Surrogate Model:</strong> Exact Gaussian Process Regression with an RBF kernel <em>k(x, x') = exp(-&Vert;x - x'&Vert;&sup2; / 2&ell;&sup2;)</em>, length-scale &ell; = 0.5, noise variance <em>&sigma;<sub>n</sub>&sup2; = 0.05</em>, Cholesky factorization of <em>K + &sigma;<sub>n</sub>&sup2;I</em> over 6-D molecular pharmacophore vectors.</li>
+        <li><strong>Batch Acquisition:</strong> Kriging-believer GP-UCB — each pick is added back into the GP with fantasized y = &mu; so the remaining batch picks are decorrelated across the feature space.</li>
+        <li><strong>Savings Definition:</strong> Calculated at <strong>$250/assay</strong> once a lead hit (&ge; 9.0 pIC50) is found: <em>(200 &minus; Tested) &times; $250</em>.</li>
+        <li><strong>Library Benchmark:</strong> The global lead candidate in this 200-compound library has a true bioactivity of <strong>9.45 pIC50</strong>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    // ---------- 1. Seeded PRNG (reproducible runs) ----------
+    function mulberry32(seed) {
+      return function() {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    // ---------- 2. Scaffolds & hidden truth function ----------
+    const scaffolds = [
+      { smi: "CC(=O)Oc1ccccc1C(=O)O", base: 5.1, feat: [0.10, 0.00, 0.10, 0.80, 0.00, 0.10] },
+      { smi: "CN1C=NC2=C1C(=O)N(C(=O)N2C)C", base: 4.8, feat: [0.00, 0.90, 0.00, 0.10, 0.80, 0.00] },
+      { smi: "CC(C)Cc1ccc(cc1)C(C)C(=O)O", base: 5.4, feat: [0.80, 0.10, 0.70, 0.00, 0.10, 0.10] },
+      { smi: "COc1ccc2nc(S(=O)Cc3ncc(C)c(OC)c3C)[nH]c2c1", base: 7.9, feat: [0.20, 0.80, 0.70, 0.80, 0.10, 0.90] },
+      { smi: "CC1=C(C=C(C=C1)NC(=O)C2=CC=C(C=C2)CN3CCN(CC3)C)NC4=NC=CC(=N4)C5=CN=CC=C5", base: 9.15, feat: [0.90, 0.90, 0.80, 0.90, 0.80, 0.95] },
+      { smi: "CN(C)CCCN1c2ccccc2Sc3ccc(Cl)cc13", base: 6.9, feat: [0.10, 0.20, 0.80, 0.70, 0.10, 0.70] },
+      { smi: "COc1cc2nc(N3CCN(C(=O)c4ccco4)CC3)nc(N)c2cc1OC", base: 8.5, feat: [0.80, 0.85, 0.20, 0.80, 0.80, 0.85] },
+      { smi: "CN1CCN(CC1)c2c(F)cc3c(=O)c(C(=O)O)cn4c3c2OCC4", base: 7.6, feat: [0.10, 0.80, 0.70, 0.20, 0.80, 0.80] },
+      { smi: "COc1ccc(CCN2CCC(Nc3nc4ccccc4n3Cc5ccc(F)cc5)CC2)cc1", base: 8.9, feat: [0.85, 0.85, 0.80, 0.20, 0.85, 0.90] },
+      { smi: "O=C1CN=C(c2ccccc2)c3cc(Cl)ccc3N1", base: 7.1, feat: [0.10, 0.10, 0.75, 0.75, 0.75, 0.10] }
+    ];
+
+    // Hidden "true" structure–activity relationship.
+    // The GP never sees this — it must learn it from tested compounds.
+    function truePotency(feat) {
+      const mean = (feat[0] + feat[1] + feat[2] + feat[3] + feat[4] + feat[5]) / 6;
+      return 4.5 + 4.65 * mean + 0.5 * feat[4] * feat[5];
+    }
+
+    // ---------- 3. Global state ----------
+    let library = [];
+    let testedAI = [];       // GALDO-tested compounds
+    let testedRandom = [];   // Random-baseline-tested compounds
+    let aiTestedIds = new Set();
+    let randomTestedIds = new Set();
+    let aiHistory = [];      // [{x: cumAssays, y: peakPIC50}, ...]
+    let randomHistory = [];
+    let round = 0;
+    const maxRounds = 12;
+    const batchSize = 5;
+    const initBatchSize = 10;
+    const librarySize = 200;
+    const costPerAssay = 250;
+    let autoTimer = null;
+
+    let beta = 1.5;          // exploration weight (slider-controlled)
+
+    let rngLib, rngInit, rngRandom;
+
+    // ---------- 4. Chart setup ----------
+    const ctx = document.getElementById("learningChart").getContext("2d");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "GALDO Active Learning (GP-UCB)",
+            data: [],
+            borderColor: "#3b82f6",
+            backgroundColor: "rgba(59, 130, 246, 0.15)",
+            borderWidth: 3,
+            pointRadius: 4,
+            tension: 0.2
+          },
+          {
+            label: "Traditional Random Screening",
+            data: [],
+            borderColor: "#94a3b8",
+            borderDash: [6, 4],
+            borderWidth: 2,
+            pointRadius: 3,
+            tension: 0.2
+          },
+          {
+            label: "Global Best Candidate (9.45 pIC50)",
+            data: [],
+            borderColor: "#10b981",
+            borderDash: [2, 2],
+            borderWidth: 1.5,
+            pointRadius: 0
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: "#cbd5e1", font: { size: 12 } } }
+        },
+        scales: {
+          x: {
+            title: { display: true, text: "Cumulative Physical Wet-Lab Assays", color: "#94a3b8" },
+            ticks: { color: "#94a3b8" },
+            grid: { color: "rgba(148, 163, 184, 0.1)" }
+          },
+          y: {
+            title: { display: true, text: "Peak Potency (pIC50)", color: "#94a3b8" },
+            ticks: { color: "#94a3b8" },
+            grid: { color: "rgba(148, 163, 184, 0.1)" },
+            suggestedMin: 5,
+            suggestedMax: 10
+          }
+        }
+      }
+    });
+
+    // ---------- 5. Library construction ----------
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    function initLibrary(rng) {
+      const lib = [];
+      let id = 0;
+
+      // 199 randomized variants: 10 scaffolds × 20 (minus the 1 slot for the lead)
+      for (let s = 0; s < scaffolds.length; s++) {
+        for (let j = 0; j < 20; j++) {
+          if (id >= librarySize - 1) break;
+          const sc = scaffolds[s];
+          const feat = sc.feat.map(f => clamp(f + (rng() - 0.5) * 0.30, 0, 1));
+          const truth = truePotency(feat) + (rng() - 0.5) * 0.25;
+          const pIC50 = clamp(truth, 4.0, 9.43);  // ensure nothing beats the lead
+          lib.push({ id: id++, smi: sc.smi, feat, pIC50, scaffoldIdx: s });
+        }
+      }
+
+      // 200th compound: the planted global lead at exactly 9.45
+      lib.push({
+        id: id++,
+        smi: "CC1=C(C=C(C=C1)NC(=O)C2=CC=C(C=C2)CN3CCN(CC3)C)NC4=NC=CC(=N4)C5=CN=CC=C5",
+        feat: [0.98, 0.96, 0.94, 0.97, 0.95, 0.99],
+        pIC50: 9.45,
+        scaffoldIdx: 4
+      });
+
+      return lib;
+    }
+
+    // ---------- 6. Gaussian Process (RBF + Cholesky) ----------
+    function rbf(x, y, lengthScale) {
+      let sq = 0;
+      for (let i = 0; i < x.length; i++) {
+        const d = x[i] - y[i];
+        sq += d * d;
+      }
+      return Math.exp(-sq / (2 * lengthScale * lengthScale));
+    }
+
+    function cholesky(A) {
+      const n = A.length;
+      const L = Array.from({ length: n }, () => new Array(n).fill(0));
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j <= i; j++) {
+          let sum = 0;
+          for (let k = 0; k < j; k++) sum += L[i][k] * L[j][k];
+          if (i === j) {
+            const diag = A[i][i] - sum;
+            L[i][j] = Math.sqrt(Math.max(diag, 1e-10));
+          } else {
+            L[i][j] = (A[i][j] - sum) / L[j][j];
+          }
+        }
+      }
+      return L;
+    }
+
+    // Solve L * y = b (L is lower triangular)
+    function forwardSolve(L, b) {
+      const n = L.length;
+      const y = new Array(n).fill(0);
+      for (let i = 0; i < n; i++) {
+        let sum = b[i];
+        for (let j = 0; j < i; j++) sum -= L[i][j] * y[j];
+        y[i] = sum / L[i][i];
+      }
+      return y;
+    }
+
+    // Solve L^T * x = y
+    function backwardSolve(L, y) {
+      const n = L.length;
+      const x = new Array(n).fill(0);
+      for (let i = n - 1; i >= 0; i--) {
+        let sum = y[i];
+        for (let j = i + 1; j < n; j++) sum -= L[j][i] * x[j];
+        x[i] = sum / L[i][i];
+      }
+      return x;
+    }
+
+    function gpFit(X, y, lengthScale = 0.5, noiseVar = 0.05) {
+      const n = X.length;
+      const K = Array.from({ length: n }, () => new Array(n).fill(0));
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < n; j++) {
+          K[i][j] = rbf(X[i], X[j], lengthScale);
+        }
+        K[i][i] += noiseVar + 1e-6; // extra jitter for numerical stability
+      }
+      const L = cholesky(K);
+      // alpha = K^{-1} y  →  L^{-T} L^{-1} y
+      const u = forwardSolve(L, y);
+      const alpha = backwardSolve(L, u);
+      return { X, y, L, alpha, lengthScale };
+    }
+
+    // Returns { mean, std } for a candidate feature vector
+    function gpPredict(model, xStar) {
+      const { X, L, alpha, lengthScale } = model;
+      const n = X.length;
+      const kStar = new Array(n);
+      for (let i = 0; i < n; i++) kStar[i] = rbf(X[i], xStar, lengthScale);
+
+      let mean = 0;
+      for (let i = 0; i < n; i++) mean += kStar[i] * alpha[i];
+
+      const v = forwardSolve(L, kStar);
+      let vv = 0;
+      for (let i = 0; i < n; i++) vv += v[i] * v[i];
+
+      // prior variance at x* is k(x*, x*) = 1 for RBF
+      const varVal = Math.max(1 - vv, 1e-12);
+      return { mean, std: Math.sqrt(varVal) };
+    }
+
+    // ---------- 7. Acquisition: Kriging-believer batch GP-UCB ----------
+    function selectBatch(model, candidates, betaWeight, k) {
+      const selected = [];
+      const available = candidates.slice();
+
+      // Working copies — we "fantasize" each pick as observed at its posterior mean
+      const Xwork = model.X.map(v => v.slice());
+      const ywork = model.y.slice();
+
+      for (let b = 0; b < k && available.length > 0; b++) {
+        const current = gpFit(Xwork, ywork, model.lengthScale, 0.05);
+        let bestIdx = -1;
+        let bestScore = -Infinity;
+        let bestMean = 0;
+
+        for (let i = 0; i < available.length; i++) {
+          const pred = gpPredict(current, available[i].feat);
+          const score = pred.mean + betaWeight * pred.std;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+            bestMean = pred.mean;
+          }
+        }
+
+        if (bestIdx === -1) break;
+        const pick = available.splice(bestIdx, 1)[0];
+        selected.push(pick);
+
+        // Fantasize: treat this pick as if observed at its posterior mean
+        Xwork.push(pick.feat);
+        ywork.push(bestMean);
+      }
+
+      return selected;
+    }
+
+    // ---------- 8. Random baseline batch ----------
+    function randomBatch(candidates, rng, k) {
+      const shuffled = candidates.slice();
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      return shuffled.slice(0, Math.min(k, shuffled.length));
+    }
+
+    // ---------- 9. One round ----------
+    function runRound() {
+      if (round >= maxRounds) return;
+      round++;
+
+      // --- GALDO picks ---
+      const aiCandidates = library.filter(c => !aiTestedIds.has(c.id));
+      const X = testedAI.map(c => c.feat);
+      const y = testedAI.map(c => c.pIC50);
+      const model = gpFit(X, y, 0.5, 0.05);
+      const aiBatch = selectBatch(model, aiCandidates, beta, batchSize);
+      aiBatch.forEach(c => {
+        aiTestedIds.add(c.id);
+        testedAI.push(c);
+      });
+
+      // --- Random picks ---
+      const randCandidates = library.filter(c => !randomTestedIds.has(c.id));
+      const randBatch = randomBatch(randCandidates, rngRandom, batchSize);
+      randBatch.forEach(c => {
+        randomTestedIds.add(c.id);
+        testedRandom.push(c);
+      });
+
+      // --- Update histories ---
+      const aiMax = Math.max(...testedAI.map(c => c.pIC50));
+      const randMax = Math.max(...testedRandom.map(c => c.pIC50));
+      aiHistory.push({ x: testedAI.length, y: aiMax });
+      randomHistory.push({ x: testedRandom.length, y: randMax });
+
+      // --- Update UI ---
+      updateKPIs();
+      updateChart();
+      appendLog(round, aiBatch);
+    }
+
+    // ---------- 10. UI updates ----------
+    function updateKPIs() {
+      document.getElementById("kpiRound").textContent = `${round} / ${maxRounds}`;
+      document.getElementById("kpiTested").textContent = `${testedAI.length} / ${library.length}`;
+
+      const peak = testedAI.length ? Math.max(...testedAI.map(c => c.pIC50)) : 0;
+      document.getElementById("kpiBestAI").textContent = peak > 0 ? peak.toFixed(2) : "--";
+
+      const foundHit = testedAI.some(c => c.pIC50 >= 9.0);
+      const savings = foundHit
+        ? Math.max(0, library.length - testedAI.length) * costPerAssay
+        : 0;
+      document.getElementById("kpiSavings").textContent = `$${savings.toLocaleString()}`;
+    }
+
+    function updateChart() {
+      chart.data.labels = aiHistory.map(h => h.x);
+      chart.data.datasets[0].data = aiHistory.map(h => h.y);
+      chart.data.datasets[1].data = randomHistory.map(h => h.y);
+      chart.data.datasets[2].data = aiHistory.map(() => 9.45);
+      chart.update();
+    }
+
+    function appendLog(roundNum, compounds, label) {
+      const logEl = document.getElementById("robotLog");
+      const block = document.createElement("div");
+      block.style.marginBottom = "0.75rem";
+
+      const header = document.createElement("div");
+      header.style.fontWeight = "600";
+      header.style.color = "#60a5fa";
+      header.style.marginBottom = "0.25rem";
+      header.textContent = label || `Round ${roundNum} — ${compounds.length} Assays`;
+      block.appendChild(header);
+
+      compounds.forEach(c => {
+        const item = document.createElement("div");
+        item.className = "log-item";
+        const hit = c.pIC50 >= 9.0 ? ' <span class="tag-hit">HIT</span>' : "";
+        const smi = c.smi.length > 48 ? c.smi.slice(0, 48) + "…" : c.smi;
+        item.innerHTML = `<span class="smiles">${smi}</span> · pIC50 <strong>${c.pIC50.toFixed(2)}</strong>${hit}`;
+        block.appendChild(item);
+      });
+
+      logEl.insertBefore(block, logEl.firstChild);
+    }
+
+    // ---------- 11. Reset ----------
+    function resetAll() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+
+      rngLib = mulberry32(42);
+      rngInit = mulberry32(43);
+      rngRandom = mulberry32(44);
+
+      library = initLibrary(rngLib);
+
+      // Shared initial random 10 (fair comparison: same starting point)
+      const idx = [...Array(library.length).keys()];
+      for (let i = idx.length - 1; i > 0; i--) {
+        const j = Math.floor(rngInit() * (i + 1));
+        [idx[i], idx[j]] = [idx[j], idx[i]];
+      }
+      const initBatch = idx.slice(0, initBatchSize).map(i => library[i]);
+
+      testedAI = initBatch.slice();
+      testedRandom = initBatch.slice();
+      aiTestedIds = new Set(initBatch.map(c => c.id));
+      randomTestedIds = new Set(initBatch.map(c => c.id));
+
+      round = 0;
+
+      const initMax = Math.max(...initBatch.map(c => c.pIC50));
+      aiHistory = [{ x: initBatch.length, y: initMax }];
+      randomHistory = [{ x: initBatch.length, y: initMax }];
+
+      document.getElementById("robotLog").innerHTML = "";
+      appendLog(0, initBatch, `Initial Seed Batch — ${initBatch.length} Assays`);
+
+      document.getElementById("btnStep").disabled = false;
+      document.getElementById("btnAuto").disabled = false;
+
+      updateKPIs();
+      updateChart();
+    }
+
+    // ---------- 12. Event wiring ----------
+    document.getElementById("btnStep").addEventListener("click", () => {
+      if (round >= maxRounds) return;
+      runRound();
+      if (round >= maxRounds) {
+        document.getElementById("btnStep").disabled = true;
+        document.getElementById("btnAuto").disabled = true;
+      }
+    });
+
+    document.getElementById("btnAuto").addEventListener("click", () => {
+      if (autoTimer) return;
+      document.getElementById("btnStep").disabled = true;
+      document.getElementById("btnAuto").disabled = true;
+
+      autoTimer = setInterval(() => {
+        if (round >= maxRounds) {
+          clearInterval(autoTimer);
+          autoTimer = null;
+          document.getElementById("btnStep").disabled = false;
+          document.getElementById("btnAuto").disabled = false;
+          return;
+        }
+        runRound();
+      }, 400);
+    });
+
+    document.getElementById("btnReset").addEventListener("click", resetAll);
+
+    document.getElementById("betaSlider").addEventListener("input", e => {
+      beta = parseFloat(e.target.value);
+      document.getElementById("betaVal").textContent = beta.toFixed(1);
+    });
+
+    // ---------- 13. Boot ----------
+    resetAll();
+  </script>
+</body>
+</html>
